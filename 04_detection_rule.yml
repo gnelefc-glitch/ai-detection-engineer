@@ -1,0 +1,59 @@
+# Analyst validation notes
+# ---------------------------------------------------------------
+# 1. AI summary reviewed: accurate. Process ancestry and encoded
+#    command claims match the raw log snippet.
+# 2. MITRE mapping reviewed: T1059.001 correct as primary technique.
+#    Added T1027 and T1105 as sub-technique context (AI had these
+#    right in the writeup but they weren't reflected in the rule).
+# 3. Removed unsupported conclusion: AI's summary implied phishing
+#    was confirmed ("email attachment") — email delivery is only
+#    inferred from the Downloads folder path + timing, not proven.
+#    Softened this in the final report to "likely phishing".
+# 4. Original AI draft rule only matched on '-enc', which is too
+#    broad — legitimate admin scripts and some deployment tools use
+#    encoded PowerShell too. Tuned below to require BOTH the hidden
+#    window flag AND encoded command flag together, plus a parent
+#    process exclusion for known-good software packagers.
+# 5. Added a false-positive filter for the patch management service
+#    account, which legitimately runs encoded PowerShell for
+#    scheduled deployments.
+# ---------------------------------------------------------------
+
+title: Hidden Encoded PowerShell Spawned by Suspicious Parent Process
+id: 8f1c2b3a-4d5e-4f60-9a1b-2c3d4e5f6a7b
+status: test
+description: >
+  Detects PowerShell executed with both a hidden window and a base64-encoded
+  command, spawned from a process chain not associated with known admin
+  tooling. Tuned from an initial AI-generated draft to reduce noise from
+  legitimate encoded-PowerShell usage (patch management, deployment tools).
+references:
+  - Internal project: AI Detection Engineer (portfolio build)
+author: Fatim Coulibaly
+date: 2026-07-07
+tags:
+  - attack.execution
+  - attack.t1059.001
+  - attack.t1027
+  - attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_flags:
+    Image|endswith: '\powershell.exe'
+    CommandLine|contains|all:
+      - '-enc'
+      - '-w hidden'
+  filter_known_admin:
+    ParentImage|endswith:
+      - '\PatchMgmtAgent.exe'
+      - '\DeploymentToolkit.exe'
+    User|contains: 'svc-patch'
+  condition: selection_flags and not filter_known_admin
+falsepositives:
+  - Legitimate encoded PowerShell from approved deployment/patch tools
+    (excluded above — extend this list as new legitimate tools are found)
+  - Some third-party monitoring agents encode PowerShell commands; verify
+    against asset inventory before adding new exclusions
+level: high
